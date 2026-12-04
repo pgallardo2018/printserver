@@ -16,7 +16,7 @@ Conecta tu Zebra ZD888 por USB a la Pi y envíale etiquetas desde el navegador, 
    ```
 
    Si bajaste el ZIP, descomprímelo en la Pi en lugar de usar `tar`. Puedes volver a ejecutar el instalador sin duplicar la cola ni perder tu configuración. Si hay varias Zebra conectadas, el instalador mostrará sus URI: vuelve a ejecutarlo con la URI elegida entre comillas.
-3. En un navegador de la misma red, entra a **http://192.168.1.50:8080** y pulsa **Imprimir etiqueta de prueba**. También puedes pegar tu ZPL en el cuadro y pulsar **Enviar ZPL**. Si no conoces la IP, prueba `http://<nombre-de-la-pi>.local:8080` en clientes con mDNS.
+3. En un navegador de la misma red, entra a **http://192.168.1.50:8081** y pulsa **Imprimir etiqueta de prueba**. También puedes pegar tu ZPL en el cuadro y pulsar **Enviar ZPL**. Si no conoces la IP, prueba `http://<nombre-de-la-pi>.local:8081` en clientes con mDNS.
 4. Comprueba que salga una etiqueta con el nombre de la Pi, el código de barras y el QR. Un trabajo aceptado por CUPS queda encolado; eso **no** confirma que haya salido papel.
 
 ## Enviar trabajos desde otros equipos
@@ -25,12 +25,12 @@ Conecta tu Zebra ZD888 por USB a la Pi y envíale etiquetas desde el navegador, 
 
 ```sh
 PI=192.168.1.50
-curl -fsS "http://$PI:8080/status"
-curl -fsS -X POST "http://$PI:8080/test"
-curl -fsS -H 'Content-Type: text/plain' --data-binary @mi-etiqueta.zpl "http://$PI:8080/print"
+curl -fsS "http://$PI:8081/status"
+curl -fsS -X POST "http://$PI:8081/test"
+curl -fsS -H 'Content-Type: text/plain' --data-binary @mi-etiqueta.zpl "http://$PI:8081/print"
 curl -fsS -H 'Content-Type: application/json' \
   --data '{"zpl":"^XA^FO20,20^A0N,35,35^FDHola Zebra^FS^XZ","copies":2}' \
-  "http://$PI:8080/print"
+  "http://$PI:8081/print"
 ```
 
 Los ejemplos usan una terminal tipo Bash. En Windows PowerShell usa `curl.exe` y reemplaza `$PI` en la URL por la IP de la Pi; también puedes usar la página web. El endpoint acepta hasta 1 MiB y permite 1 a 100 copias en JSON. `/status` devuelve el estado que conoce CUPS, no necesariamente el estado físico de la impresora.
@@ -64,7 +64,8 @@ Con `api_token` configurado, ingrésalo en el campo **Token de API** de la pági
 
 - **No detecta USB:** comprueba que la Zebra aparece en `lsusb` y luego ejecuta `sudo lpinfo -v`; busca una URI que empiece con `usb://Zebra`. Prueba otro cable/puerto y vuelve a ejecutar el instalador. Si otro proceso reclama el dispositivo, revisa `lsmod | grep usblp` y, si está instalado, `systemctl status ipp-usb`. No desactives módulos o servicios globalmente si otras impresoras los ocupan.
 - **Permisos o cola detenida:** en la Pi ejecuta `lpstat -p zebra -l`, `lpstat -v zebra` y `lpstat -o zebra`. Revisa `sudo journalctl -u cups -u zebra-printserver -n 80 --no-pager`. CUPS abre el USB; no des permisos generales al dispositivo ni corras el servidor Python como root. Después de corregir el problema, usa `sudo cupsenable zebra` y `sudo cupsaccept zebra` si corresponde.
-- **No carga el navegador:** prueba `curl -fsS http://localhost:8080/status` en la Pi; revisa `systemctl status zebra-printserver`, el puerto configurado y si ambos equipos están en la misma red (algunas redes de invitados aíslan a sus clientes).
+- **El servicio se reinicia con «Address already in use» o «está en uso»:** revisa `sudo journalctl -u zebra-printserver -n 20 --no-pager` y busca el proceso con `sudo ss -ltnp | grep :8081` (reemplaza `8081` por el puerto del aviso). Un proceso en `127.0.0.1` también puede bloquear ese puerto si Zebra escucha en `0.0.0.0`. Edita `sudoedit /etc/zebra-printserver.conf`, cambia `http_port` o `tcp_port` por un puerto libre y ejecuta `sudo systemctl restart zebra-printserver`. Las instalaciones anteriores conservan su configuración: si tienes `http_port = 8080` y está ocupado, cambia a `http_port = 8081` si está libre; no necesitas reinstalar.
+- **No carga el navegador:** prueba `curl -fsS http://localhost:8081/status` en la Pi; revisa `systemctl status zebra-printserver`, el puerto configurado y si ambos equipos están en la misma red (algunas redes de invitados aíslan a sus clientes).
 - **Valores de tamaño o impresión corrida:** `^PW` es el ancho en puntos y `^LL` el largo. A 203 dpi hay ~8 puntos por mm: 4 × 2 pulgadas son 812 × 406 puntos. Adapta también las coordenadas de los campos. Si se saltan etiquetas o no detecta los espacios, verifica el tipo de medio y calibra según el manual de tu Zebra. Si tu firmware admite `~JC`, envíalo como ZPL por la misma cola (puede avanzar varias etiquetas).
 - **Página en blanco o texto incorrecto:** verifica que tu modelo/firmware acepte ZPL y que las etiquetas térmicas estén puestas del lado correcto. Si la etiqueta sale correctamente desde la página pero falla desde Windows, revisa el controlador, que esté seleccionado RAW (no LPR) y que el formato de papel sea correcto.
 - **Advertencia de CUPS sobre RAW:** es esperable en CUPS 2.4 de Bookworm. Si tu sistema ya no admite colas RAW, este instalador no puede crear la cola. No hay que seleccionar ni instalar un controlador genérico en la Pi.
