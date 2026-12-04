@@ -52,6 +52,9 @@ class ServiceTests(unittest.TestCase):
     def test_page(self):
         status, page = self.request("GET", "/", token=False)
         self.assertEqual(status, 200)
+        self.assertIn("Etiqueta de monodosis de café".encode("utf-8"), page)
+        self.assertIn(b'name="roast_date" type="date"', page)
+        self.assertIn(b"Avanzado", page)
         self.assertIn(b"<textarea", page)
         self.assertIn(b"Imprimir etiqueta de prueba", page)
         self.run.assert_not_called()
@@ -83,13 +86,62 @@ class ServiceTests(unittest.TestCase):
         })[0], 413)
         self.run.assert_not_called()
 
+    def coffee_request(self, **overrides):
+        body = {
+            "roaster": "Café Altura", "origin": "Huila, Colombia", "variety": "Piñón",
+            "process": "Lavado", "roast_date": "2026-12-04", "grams": 18,
+        }
+        return self.request("POST", "/coffee", json.dumps({**body, **overrides}),
+                            {"Content-Type": "application/json"})
+
+    def test_coffee_label_and_copies(self):
+        status, reply = self.coffee_request(grams=18.25, copies=3)
+        self.assertEqual(status, 202)
+        self.assertIn("zebra-1", reply["job"])
+        data = self.run.call_args.kwargs["input"]
+        self.assert_printed(data, 3)
+        label = data.decode("utf-8")
+        for command in ("^CI28", "^PW400", "^LL240", "^MNY", "^LH0,0"):
+            self.assertIn(command, label.splitlines())
+        for value in ("Café Altura", "Huila, Colombia", "Piñón", "Lavado", "04-12-2026", "18,25 g"):
+            self.assertIn(f"^FD{value}^FS", label)
+        for value in ("Origen:", "Huila, Colombia", "Variedad:", "Piñón", "Proceso:", "Lavado"):
+            self.assertRegex(label, rf"\^A0N,32,\d+\^FD{value}\^FS")
+
+    def test_coffee_truncates_sanitized_fields(self):
+        self.assertEqual(self.coffee_request(roaster="^Ca\u0066e\u0301~\x00 Altura",
+                                             origin="W" * 100)[0], 202)
+        data = self.run.call_args.kwargs["input"]
+        self.assert_printed(data, 1)
+        self.assertIn("^FDCafé Altura^FS".encode("utf-8"), data)
+        self.assertIn(b"^FD" + b"W" * 25 + b"...^FS", data)
+        self.assertIn(b"^A0N,32,7^FD" + b"W" * 25 + b"...^FS", data)
+        self.assertNotIn(b"~", data)
+        self.assertNotIn(b"\x00", data)
+
+    def test_coffee_rejects_invalid_fields_and_bodies(self):
+        for fields in ({"roaster": "^ ~"}, {"origin": False}, {"variety": None}, {"process": ""},
+                       {"roast_date": "2026-02-29"}, {"roast_date": "04-12-2026"},
+                       {"grams": 0}, {"grams": 1000}, {"grams": 1.234}, {"grams": "18"}, {"grams": True},
+                       {"copies": 0}, {"copies": 101}, {"copies": True}):
+            with self.subTest(fields=fields):
+                status, reply = self.coffee_request(**fields)
+                self.assertEqual(status, 400)
+                self.assertIn("error", reply)
+        for body in (b"{", b"[]"):
+            self.assertEqual(self.request("POST", "/coffee", body, {"Content-Type": "application/json"})[0],
+                             400)
+        self.assertEqual(self.request("POST", "/coffee", b"text", {"Content-Type": "text/plain"})[0], 415)
+        self.run.assert_not_called()
+
     def test_token_is_required_for_api(self):
-        for method, route in (("GET", "/status"), ("POST", "/test"), ("POST", "/print")):
+        for method, route in (("GET", "/status"), ("POST", "/test"), ("POST", "/print"), ("POST", "/coffee")):
             self.assertEqual(self.request(method, route, token=False)[0], 401)
         self.run.assert_not_called()
 
     def test_rejects_cross_origin_posts(self):
         self.assertEqual(self.request("POST", "/test", headers={"Origin": "https://other.test"})[0], 403)
+        self.assertEqual(self.request("POST", "/coffee", headers={"Origin": "https://other.test"})[0], 403)
         self.run.assert_not_called()
 
     def test_test_label_replaces_and_sanitizes_hostname(self):
