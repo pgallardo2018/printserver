@@ -1,0 +1,78 @@
+# Servidor de etiquetas Zebra para Raspberry Pi 5
+
+Conecta tu Zebra ZD888 por USB a la Pi y envíale etiquetas desde el navegador, HTTP, TCP 9100 o CUPS/IPP. Este paquete envía los bytes directamente a la impresora: **no convierte PDF, Word ni imágenes a ZPL**. Para imprimir desde una aplicación que no genera ZPL, usa el controlador Zebra compatible con tu modelo.
+
+## Instalar e imprimir la primera etiqueta
+
+1. Prepara una Raspberry Pi 5 con **Raspberry Pi OS Bookworm de 64 bits**, conexión a tu red local y acceso a Internet para instalar paquetes. Conecta la Zebra directamente por USB, enciéndela y carga etiquetas. La prueba está hecha para **102 × 51 mm (4 × 2 pulgadas), 203 dpi**. Si tus etiquetas son más chicas, ajusta el formato o prueba primero con ZPL de tu tamaño.
+2. Desde tu computador, copia el archivo a la Pi por SSH (activa SSH en Raspberry Pi Imager o en la configuración de la Pi antes de usarlo). Reemplaza `tu_usuario` y `192.168.1.50` por tu usuario e IP de la Pi. En la Pi puedes ver la IP con `hostname -I`.
+
+   ```sh
+   scp zebra-printserver-v1.tar.gz tu_usuario@192.168.1.50:~/
+   ssh tu_usuario@192.168.1.50
+   tar -xzf zebra-printserver-v1.tar.gz
+   cd zebra-printserver
+   sudo ./install.sh
+   ```
+
+   Si bajaste el ZIP, descomprímelo en la Pi en lugar de usar `tar`. Puedes volver a ejecutar el instalador sin duplicar la cola ni perder tu configuración. Si hay varias Zebra conectadas, el instalador mostrará sus URI: vuelve a ejecutarlo con la URI elegida entre comillas.
+3. En un navegador de la misma red, entra a **http://192.168.1.50:8080** y pulsa **Imprimir etiqueta de prueba**. También puedes pegar tu ZPL en el cuadro y pulsar **Enviar ZPL**. Si no conoces la IP, prueba `http://<nombre-de-la-pi>.local:8080` en clientes con mDNS.
+4. Comprueba que salga una etiqueta con el nombre de la Pi, el código de barras y el QR. Un trabajo aceptado por CUPS queda encolado; eso **no** confirma que haya salido papel.
+
+## Enviar trabajos desde otros equipos
+
+### HTTP (Linux, macOS o Windows con curl)
+
+```sh
+PI=192.168.1.50
+curl -fsS "http://$PI:8080/status"
+curl -fsS -X POST "http://$PI:8080/test"
+curl -fsS -H 'Content-Type: text/plain' --data-binary @mi-etiqueta.zpl "http://$PI:8080/print"
+curl -fsS -H 'Content-Type: application/json' \
+  --data '{"zpl":"^XA^FO20,20^A0N,35,35^FDHola Zebra^FS^XZ","copies":2}' \
+  "http://$PI:8080/print"
+```
+
+Los ejemplos usan una terminal tipo Bash. En Windows PowerShell usa `curl.exe` y reemplaza `$PI` en la URL por la IP de la Pi; también puedes usar la página web. El endpoint acepta hasta 1 MiB y permite 1 a 100 copias en JSON. `/status` devuelve el estado que conoce CUPS, no necesariamente el estado físico de la impresora.
+
+### TCP 9100 (JetDirect/RAW)
+
+- **Windows:** agrega una impresora manualmente mediante una dirección TCP/IP. Usa la IP de la Pi y un puerto **Standard TCP/IP Port**, protocolo **RAW**, puerto **9100**. Si Windows no detecta el puerto o muestra la impresora sin conexión, desmarca **Estado SNMP habilitado** en la configuración del puerto. Elige un controlador Zebra **ZPL** que coincida con tu modelo, la resolución y el tamaño del papel.
+- **Linux:** `nc -N 192.168.1.50 9100 < mi-etiqueta.zpl` (Netcat OpenBSD, disponible como `netcat-openbsd` en Debian). **macOS:** `nc -N 192.168.1.50 9100 < mi-etiqueta.zpl` si tu versión admite `-N`; si no, usa HTTP o CUPS/IPP.
+- Cada conexión representa un trabajo: el cliente debe cerrar el lado de escritura para enviarlo. El servidor no admite SNMP ni consultas bidireccionales Zebra por TCP. Límite: 1 MiB y 15 segundos por trabajo.
+
+### CUPS/IPP (macOS y Linux)
+
+- URL de la cola: `http://192.168.1.50:631/printers/zebra` (o `ipp://192.168.1.50:631/printers/zebra` en un cliente IPP).
+- Para enviar un archivo ZPL sin conversión desde una terminal con el cliente CUPS:
+
+  ```sh
+  lp -h 192.168.1.50:631 -d zebra -o raw mi-etiqueta.zpl
+  ```
+
+- La cola es RAW, no AirPrint: no esperes que todos los asistentes de impresoras la descubran o puedan imprimir documentos comunes. Si el asistente no acepta una cola RAW, usa el navegador, el comando de arriba o un controlador ZPL con un puerto de red.
+
+## Configuración y seguridad
+
+`sudoedit /etc/zebra-printserver.conf` permite cambiar `http_port`, `tcp_port`, `bind` (dirección IPv4 local), `queue` (cola CUPS ya creada; el instalador crea `zebra`) y `api_token` (opcional). Aplica los cambios con `sudo systemctl restart zebra-printserver`. El instalador conserva el archivo de configuración si ya existe.
+
+Con `api_token` configurado, ingrésalo en el campo **Token de API** de la página o agrega a tus comandos `curl` el encabezado `-H "Authorization: Bearer $ZEBRA_TOKEN"`. Se requiere en `/status`, `/print` y `/test`.
+
+**Úsalo solo en una LAN de confianza.** HTTP y TCP 9100 escuchan en todas las interfaces IPv4 por defecto. El token viaja sin cifrar y no protege TCP 9100 ni IPP. No reenvíes estos puertos desde Internet. En una red compartida, restringe la entrada a los equipos autorizados mediante firewall o una red aislada. Cambiar `bind` solo afecta HTTP y TCP 9100, no la configuración de CUPS. El instalador no habilita administración remota de CUPS.
+
+## Si no imprime
+
+- **No detecta USB:** comprueba que la Zebra aparece en `lsusb` y luego ejecuta `sudo lpinfo -v`; busca una URI que empiece con `usb://Zebra`. Prueba otro cable/puerto y vuelve a ejecutar el instalador. Si otro proceso reclama el dispositivo, revisa `lsmod | grep usblp` y, si está instalado, `systemctl status ipp-usb`. No desactives módulos o servicios globalmente si otras impresoras los ocupan.
+- **Permisos o cola detenida:** en la Pi ejecuta `lpstat -p zebra -l`, `lpstat -v zebra` y `lpstat -o zebra`. Revisa `sudo journalctl -u cups -u zebra-printserver -n 80 --no-pager`. CUPS abre el USB; no des permisos generales al dispositivo ni corras el servidor Python como root. Después de corregir el problema, usa `sudo cupsenable zebra` y `sudo cupsaccept zebra` si corresponde.
+- **No carga el navegador:** prueba `curl -fsS http://localhost:8080/status` en la Pi; revisa `systemctl status zebra-printserver`, el puerto configurado y si ambos equipos están en la misma red (algunas redes de invitados aíslan a sus clientes).
+- **Valores de tamaño o impresión corrida:** `^PW` es el ancho en puntos y `^LL` el largo. A 203 dpi hay ~8 puntos por mm: 4 × 2 pulgadas son 812 × 406 puntos. Adapta también las coordenadas de los campos. Si se saltan etiquetas o no detecta los espacios, verifica el tipo de medio y calibra según el manual de tu Zebra. Si tu firmware admite `~JC`, envíalo como ZPL por la misma cola (puede avanzar varias etiquetas).
+- **Página en blanco o texto incorrecto:** verifica que tu modelo/firmware acepte ZPL y que las etiquetas térmicas estén puestas del lado correcto. Si la etiqueta sale correctamente desde la página pero falla desde Windows, revisa el controlador, que esté seleccionado RAW (no LPR) y que el formato de papel sea correcto.
+- **Advertencia de CUPS sobre RAW:** es esperable en CUPS 2.4 de Bookworm. Si tu sistema ya no admite colas RAW, este instalador no puede crear la cola. No hay que seleccionar ni instalar un controlador genérico en la Pi.
+
+## Desinstalar
+
+En la carpeta extraída, ejecuta `sudo ./uninstall.sh`. Se quitan el servicio y la cola `zebra` creada por el instalador, junto con sus trabajos pendientes. Se conservan CUPS, Avahi, las otras colas, los ajustes globales de CUPS y `/etc/zebra-printserver.conf`.
+
+## Pruebas sin impresora
+
+Desde la carpeta extraída: `python3 -m unittest -v`. Las pruebas no requieren CUPS ni una impresora USB.

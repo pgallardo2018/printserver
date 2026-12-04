@@ -1,0 +1,19 @@
+[Unit]
+Description=Zebra USB label print server
+After=cups.service network.target
+Requires=cups.service
+
+[Service]
+Type=exec
+DynamicUser=yes
+LoadCredential=config:/etc/zebra-printserver.conf
+ExecStart=/usr/bin/python3 /usr/local/lib/zebra-printserver/zebra_printserver.py --config ${CREDENTIALS_DIRECTORY}/config
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
