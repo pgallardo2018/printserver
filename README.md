@@ -16,7 +16,7 @@ Conecta tu Zebra ZD888 por USB a la Pi y envíale etiquetas desde el navegador, 
    ```
 
    Si bajaste el ZIP, descomprímelo en la Pi en lugar de usar `tar`. Puedes volver a ejecutar el instalador sin duplicar la cola ni perder tu configuración. Si hay varias Zebra conectadas, el instalador mostrará sus URI: vuelve a ejecutarlo con la URI elegida entre comillas.
-3. En un navegador de la misma red, entra a **http://192.168.1.50:8081** y pulsa **Imprimir etiqueta de prueba**. También puedes pegar tu ZPL en el cuadro y pulsar **Enviar ZPL**. Si no conoces la IP, prueba `http://<nombre-de-la-pi>.local:8081` en clientes con mDNS.
+3. En un navegador de la misma red, entra a **http://192.168.1.50:8081**, abre **Avanzado** y pulsa **Imprimir etiqueta de prueba**. También puedes pegar tu ZPL en esa sección y pulsar **Enviar ZPL**. Si no conoces la IP, prueba `http://<nombre-de-la-pi>.local:8081` en clientes con mDNS.
 4. Comprueba que salga una etiqueta con el nombre de la Pi, el código de barras y el QR. Un trabajo aceptado por CUPS queda encolado; eso **no** confirma que haya salido papel.
 
 ## Etiquetas de 50 × 30 mm con separación de 3 mm
@@ -50,6 +50,30 @@ curl -fsS -H 'Content-Type: text/plain' --data-binary @etiqueta-50x30.zpl "http:
 ```
 
 Si ya instalaste una versión anterior, desde la carpeta con el código actualizado copia solo la etiqueta de prueba: `sudo install -m 0644 test-label.zpl /usr/local/lib/zebra-printserver/test-label.zpl`. No es necesario reiniciar el servicio.
+
+## Imprimir etiquetas de monodosis de café
+
+En la página inicial, completa **Tostador, Origen, Variedad, Proceso, Fecha de Tueste y Gramos**. Elige de 1 a 100 **Copias**, revisa la vista previa orientativa y pulsa **Imprimir etiqueta**. Se imprime en el mismo formato de 50 × 30 mm. La fecha empieza con la de hoy y se imprime como DD-MM-AAAA; el navegador recuerda los datos de tu último envío, pero no guarda el token.
+
+Si el servidor requiere un token, ingrésalo en **Avanzado** antes de enviar. Para enviar la misma etiqueta desde una terminal:
+
+```sh
+PI=192.168.1.50
+curl -fsS -H 'Content-Type: application/json' \
+  --data '{"roaster":"Café Altura","origin":"Huila, Colombia","variety":"Pink Bourbon","process":"Lavado","roast_date":"2026-12-04","grams":18,"copies":2}' \
+  "http://$PI:8081/coffee"
+```
+
+Envía la fecha en formato AAAA-MM-DD, `grams` como número (hasta dos decimales) y, opcionalmente, `copies` como entero (por defecto 1). Los textos se ajustan a la etiqueta; el formulario admite hasta 28 caracteres por campo y la API recorta los textos más largos.
+
+Para agregar el formulario en una Pi ya instalada, desde la carpeta con el código actualizado ejecuta:
+
+```sh
+sudo install -m 0644 zebra_printserver.py /usr/local/lib/zebra-printserver/zebra_printserver.py
+sudo systemctl restart zebra-printserver
+```
+
+Esto conserva `/etc/zebra-printserver.conf` y el puerto actual. Si tampoco actualizaste la etiqueta de prueba a 50 × 30 mm, copia `test-label.zpl` como se indica arriba.
 
 ## Enviar trabajos desde otros equipos
 
@@ -88,7 +112,7 @@ Los ejemplos usan una terminal tipo Bash. En Windows PowerShell usa `curl.exe` y
 
 `sudoedit /etc/zebra-printserver.conf` permite cambiar `http_port`, `tcp_port`, `bind` (dirección IPv4 local), `queue` (cola CUPS ya creada; el instalador crea `zebra`) y `api_token` (opcional). Aplica los cambios con `sudo systemctl restart zebra-printserver`. El instalador conserva el archivo de configuración si ya existe.
 
-Con `api_token` configurado, ingrésalo en el campo **Token de API** de la página o agrega a tus comandos `curl` el encabezado `-H "Authorization: Bearer $ZEBRA_TOKEN"`. Se requiere en `/status`, `/print` y `/test`.
+Con `api_token` configurado, ingrésalo en el campo **Token de API** de la sección **Avanzado** o agrega a tus comandos `curl` el encabezado `-H "Authorization: Bearer $ZEBRA_TOKEN"`. Se requiere en `/status`, `/print`, `/test` y `/coffee`.
 
 **Úsalo solo en una LAN de confianza.** HTTP y TCP 9100 escuchan en todas las interfaces IPv4 por defecto. El token viaja sin cifrar y no protege TCP 9100 ni IPP. No reenvíes estos puertos desde Internet. En una red compartida, restringe la entrada a los equipos autorizados mediante firewall o una red aislada. Cambiar `bind` solo afecta HTTP y TCP 9100, no la configuración de CUPS. El instalador no habilita administración remota de CUPS.
 
