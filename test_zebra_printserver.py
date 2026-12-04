@@ -98,6 +98,8 @@ class ServiceTests(unittest.TestCase):
         data = server.LABEL_PATH.read_bytes().replace(b"{{HOSTNAME}}", b"my-pi")
         self.assertIn(b"^BC", data)
         self.assertIn(b"^BQ", data)
+        for command in (b"^PW400", b"^LL240", b"^MNY", b"^LH0,0", b"^CI28"):
+            self.assertIn(command, data.splitlines())
         self.assert_printed(data)
 
     def test_status(self):
