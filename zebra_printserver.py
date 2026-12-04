@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import configparser
+import errno
 import hmac
 import json
 import logging
@@ -73,7 +74,7 @@ class Settings:
     queue: str = "zebra"
     bind: str = "0.0.0.0"
     tcp_port: int = 9100
-    http_port: int = 8080
+    http_port: int = 8081
     api_token: str = ""
 
 
@@ -305,6 +306,20 @@ class WebServer(BoundedThreads, HTTPServer):
         self.server_name, self.server_port = self.server_address
 
 
+def open_listener(server_type, handler, settings, protocol, port):
+    try:
+        return server_type((settings.bind, port), handler, settings)
+    except OSError as error:
+        if error.errno != errno.EADDRINUSE:
+            raise
+        raise OSError(
+            error.errno,
+            f"{protocol} {settings.bind}:{port} está en uso. "
+            f"Identifica el proceso con `sudo ss -ltnp | grep :{port}` "
+            "y elige otro puerto en /etc/zebra-printserver.conf.",
+        ) from error
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="/etc/zebra-printserver.conf")
@@ -312,8 +327,8 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     try:
         settings = read_config(args.config)
-        with RawServer((settings.bind, settings.tcp_port), RawHandler, settings) as raw:
-            with WebServer((settings.bind, settings.http_port), WebHandler, settings) as web:
+        with open_listener(RawServer, RawHandler, settings, "TCP RAW", settings.tcp_port) as raw:
+            with open_listener(WebServer, WebHandler, settings, "HTTP", settings.http_port) as web:
                 threading.Thread(target=raw.serve_forever, daemon=True).start()
                 logging.info("Cola %s: HTTP %s:%d, TCP %s:%d", settings.queue,
                              settings.bind, settings.http_port, settings.bind, settings.tcp_port)

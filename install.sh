@@ -55,6 +55,29 @@ fi
 install -m 0644 "$base/zebra-printserver.service" /etc/systemd/system/zebra-printserver.service
 systemctl daemon-reload
 systemctl enable zebra-printserver.service
+
+if command -v ss >/dev/null && ports="$(python3 -IB -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from zebra_printserver import read_config
+settings = read_config(sys.argv[2])
+print(settings.http_port, settings.tcp_port)
+' "$app" "$config" 2>/dev/null)"; then
+    read -r http_port tcp_port <<< "$ports"
+    service_pid="$(systemctl show zebra-printserver.service --property=MainPID --value 2>/dev/null || true)"
+    service_owner="pid=$service_pid,"
+    for port in "$http_port" "$tcp_port"; do
+        while IFS= read -r listener; do
+            if [[ "$service_pid" =~ ^[1-9][0-9]*$ && "$listener" == *"$service_owner"* &&
+                "${listener//"$service_owner"/}" != *pid=* ]]; then
+                continue
+            fi
+            printf 'Advertencia: el puerto TCP %s ya está escuchando: %s\n' "$port" "$listener" >&2
+            printf 'Si zebra-printserver no inicia, elige otro puerto en %s.\n' "$config" >&2
+        done < <(ss -H -ltnp "sport = :$port" 2>/dev/null)
+    done
+fi
+
 systemctl restart zebra-printserver.service
 
-echo "Cola RAW zebra creada y compartida. Prueba con curl -f -X POST http://localhost:8080/test (puerto de fábrica)."
+echo "Cola RAW zebra creada y compartida. Prueba con curl -f -X POST http://localhost:8081/test (puerto de fábrica)."

@@ -98,6 +98,8 @@ class ServiceTests(unittest.TestCase):
         data = server.LABEL_PATH.read_bytes().replace(b"{{HOSTNAME}}", b"my-pi")
         self.assertIn(b"^BC", data)
         self.assertIn(b"^BQ", data)
+        for command in (b"^PW400", b"^LL240", b"^MNY", b"^LH0,0", b"^CI28"):
+            self.assertIn(command, data.splitlines())
         self.assert_printed(data)
 
     def test_status(self):
@@ -139,7 +141,9 @@ class ServiceTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     def test_shipping_defaults(self):
         path = Path(server.__file__).with_name("zebra-printserver.conf")
-        self.assertEqual(server.read_config(path), server.Settings())
+        defaults = server.Settings()
+        self.assertEqual(defaults.http_port, 8081)
+        self.assertEqual(server.read_config(path), defaults)
 
     def test_custom_config(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -148,6 +152,26 @@ class ConfigTests(unittest.TestCase):
                             "tcp_port = 19100\nhttp_port = 18080\napi_token = token%1\n")
             self.assertEqual(server.read_config(path), server.Settings("My-Zebra", "127.0.0.1",
                                                                      19100, 18080, "token%1"))
+
+
+class StartupTests(unittest.TestCase):
+    def test_bind_conflict_names_the_port_and_protocol(self):
+        with socket.socket() as occupied:
+            occupied.bind(("127.0.0.1", 0))
+            occupied.listen()
+            port = occupied.getsockname()[1]
+            for protocol in ("HTTP", "TCP RAW"):
+                with self.subTest(protocol=protocol):
+                    settings = server.Settings(tcp_port=port if protocol == "TCP RAW" else 0,
+                                               http_port=port if protocol == "HTTP" else 0)
+                    with patch("sys.argv", ["zebra_printserver.py"]), \
+                            patch.object(server, "read_config", return_value=settings), \
+                            self.assertLogs(level="ERROR") as logs:
+                        self.assertEqual(server.main(), 1)
+                    message = logs.output[0]
+                    self.assertIn(f"{protocol} 0.0.0.0:{port}", message)
+                    self.assertIn(f"sudo ss -ltnp | grep :{port}", message)
+                    self.assertIn("/etc/zebra-printserver.conf", message)
 
 
 if __name__ == "__main__":
