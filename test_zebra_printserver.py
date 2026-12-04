@@ -105,6 +105,8 @@ class ServiceTests(unittest.TestCase):
             self.assertIn(command, label.splitlines())
         for value in ("Café Altura", "Huila, Colombia", "Piñón", "Lavado", "04-12-2026", "18,25 g"):
             self.assertIn(f"^FD{value}^FS", label)
+        for value in ("Origen:", "Huila, Colombia", "Variedad:", "Piñón", "Proceso:", "Lavado"):
+            self.assertRegex(label, rf"\^A0N,32,\d+\^FD{value}\^FS")
 
     def test_coffee_truncates_sanitized_fields(self):
         self.assertEqual(self.coffee_request(roaster="^Ca\u0066e\u0301~\x00 Altura",
@@ -113,6 +115,7 @@ class ServiceTests(unittest.TestCase):
         self.assert_printed(data, 1)
         self.assertIn("^FDCafé Altura^FS".encode("utf-8"), data)
         self.assertIn(b"^FD" + b"W" * 25 + b"...^FS", data)
+        self.assertIn(b"^A0N,32,7^FD" + b"W" * 25 + b"...^FS", data)
         self.assertNotIn(b"~", data)
         self.assertNotIn(b"\x00", data)
 

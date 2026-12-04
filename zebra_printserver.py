@@ -52,7 +52,8 @@ details label, .actions { margin-top: 0.8rem; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .preview { margin-top: 0.75rem; padding: 0.85rem; border: 1px dashed #887a70; border-radius: 0.45rem; aspect-ratio: 5 / 3; color: #161616; display: flex; flex-direction: column; gap: 0.2rem; }
 .preview-title { font-size: 1.2rem; }
-.preview div, .preview-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.2rem; font-size: 1.125rem; line-height: 1.16; }
+.preview-row span, .preview-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; border-top: 1px solid #000; padding-top: 0.25rem; margin-top: auto; }
 #result { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 1rem; }
 @media (max-width: 42rem) { .workspace { grid-template-columns: minmax(0, 1fr); } }
@@ -81,9 +82,9 @@ details label, .actions { margin-top: 0.8rem; }
       <span>Orientativa · 50 × 30 mm</span>
       <div class="preview">
         <strong id="preview-roaster" class="preview-title"></strong>
-        <div><b>Origen:</b> <span id="preview-origin"></span></div>
-        <div><b>Variedad:</b> <span id="preview-variety"></span></div>
-        <div><b>Proceso:</b> <span id="preview-process"></span></div>
+        <div class="preview-row"><b>Origen:</b><span id="preview-origin"></span></div>
+        <div class="preview-row"><b>Variedad:</b><span id="preview-variety"></span></div>
+        <div class="preview-row"><b>Proceso:</b><span id="preview-process"></span></div>
         <div class="preview-footer"><span>Tueste <span id="preview-date"></span></span><b id="preview-grams"></b></div>
       </div>
     </section>
@@ -287,14 +288,14 @@ def coffee_label(payload):
 
     lines = [
         "^XA", "^CI28", "^PW400", "^LL240", "^MNY", "^LH0,0",
-        text(16, 12, 35, 31, roaster),
-        text(16, 57, 22, 17, "Origen:"),
-        text(110, 57, 22, 17, origin),
-        text(16, 89, 22, 17, "Variedad:"),
-        text(110, 89, 22, 17, variety),
-        text(16, 121, 22, 17, "Proceso:"),
-        text(110, 121, 22, 17, process),
-        "^FO16,155^GB368,2,2^FS",
+        text(16, 9, 35, 31, roaster),
+        text(16, 49, 32, 24, "Origen:"),
+        text(122, 49, 32, 25, origin),
+        text(16, 84, 32, 24, "Variedad:"),
+        text(122, 84, 32, 25, variety),
+        text(16, 119, 32, 24, "Proceso:"),
+        text(122, 119, 32, 25, process),
+        "^FO16,157^GB368,2,2^FS",
         text(16, 169, 18, 14, "Fecha de Tueste"),
         text(16, 193, 25, 20, printed_date),
         text(218, 180, 40, 28, printed_grams),
